@@ -5,7 +5,7 @@
 Um userscript para **Tampermonkey / Violentmonkey** que neutraliza as táticas de anúncio mais agressivas dos sites de filmes e séries: aquela nova aba que abre do nada, o clique no player que vira propaganda, o overlay invisível por cima do vídeo e os popunders que ficam empilhando janela. Tudo isso **sem depender de adblock** — o próprio script corta as requisições de rede das *ad networks*.
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-4.11-f59e0b">
+  <img alt="version" src="https://img.shields.io/badge/version-5.0-f59e0b">
   <img alt="tampermonkey" src="https://img.shields.io/badge/Tampermonkey-compat%C3%ADvel-00485b">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
 </p>
@@ -57,20 +57,21 @@ O script roda em `document-start` e decide um **modo de operação** por context
 As camadas de defesa:
 
 - **0 · Anti-detecção** — toda função sobrescrita responde `toString()` como se fosse nativa, então o *ad script* não percebe que foi bloqueado e não parte pro plano B.
-- **1 · `window.open` travado** — devolve uma "janela fake" (`closed: false`) pra fingir sucesso e o anúncio não tentar outro método. Exceção: **dentro de um host de player**, `open` pro próprio player (ex.: botão de download do Byse) usa o `open` nativo e funciona — só destino externo é bloqueado. No site de streaming continua tudo travado, senão voltaria o *tabunder* clássico.
-- **2 · Blindagem de iframes** — todo iframe same-origin é neutralizado no instante da inserção (hooks síncronos), no acesso via `contentWindow`, no `load` e num *sweep* periódico. O truque do "iframe limpo" não passa.
+- **1 · `window.open` travado** — devolve uma "janela fake" (`closed: false`) pra fingir sucesso e o anúncio não tentar outro método. Exceção: o **botão de download do próprio player**. Vale pra player da lista e também pra espelho com domínio novo que ainda não está nela, desde que o endereço seja do mesmo host e carregue o mesmo código do vídeo (`/e/abc123…` → `/download/abc123…`). A aba que abre já nasce protegida. No site de streaming continua tudo travado, senão voltaria o *tabunder* clássico.
+- **2 · Blindagem de iframes** — todo iframe same-origin recebe as mesmas travas da página no instante da inserção (inclusive via `innerHTML`, `srcdoc`, `blob:`, `<object>` e shadow DOM), no acesso via `contentWindow` e no `load`. O truque do "iframe limpo" não passa.
 - **3 · Cliques sintéticos** — `click()`, `dispatchEvent` e eventos não confiáveis apontando pra links externos são barrados.
 - **4 · Forms fantasma** — `form.submit()` / `requestSubmit()` pra domínio externo são bloqueados.
 - **5 · `<base target>`** — neutraliza o redirect por header `<base>`.
 - **6 · Flags de popunder** — marca como "já carregado" as *flags* dos popunders mais conhecidos.
-- **7–8 · Cliques reais e `beforeunload`** — intercepta a navegação externa no `pointerdown`/`mousedown` e recusa *traps* de saída de página. Link externo não fica bloqueado pra sempre: o 1º clique é barrado com um aviso na tela, e **clicar de novo no mesmo link em até 5s deixa passar** — é assim que você chega na página de download legítima do player. Hijack não clica duas vezes, e se ele trocar o `href` no meio, o desbloqueio não vale. Mesmo no clique permitido os scripts do site não rodam: a navegação é feita pelo próprio Anti-Hijack, direto pro endereço que você viu — o site não consegue pegar carona no clique liberado pra te mandar pra outro lugar.
+- **7–8 · Cliques reais e `beforeunload`** — intercepta a navegação externa no `pointerdown`/`mousedown` e recusa *traps* de saída de página. Link externo não fica bloqueado pra sempre: o 1º clique é barrado com um aviso na tela, e **clicar de novo no mesmo link em até 5s deixa passar** — é assim que você chega na página de download legítima do player. Clique feito por script não conta, e se o site trocar o `href` no meio, vale o endereço que você viu. Mesmo no clique permitido os scripts do site não rodam, então ele não consegue pegar carona pra te mandar pra outro lugar. O `beforeunload` do site ainda roda (é onde o player salva o progresso), só não consegue mais prender a aba.
 - **9 · Push / Service Worker** — nega permissão de notificação e bloqueia registro de SW de anúncio.
-- **10 · Overlays invisíveis** — remove o "vidro" transparente por cima do player, com heurística que **preserva o player e o fullscreen** (nunca quebra os controles do vídeo).
-- **11 · Bloqueio de rede** — corta `fetch`, `XHR`, `sendBeacon`, `Image().src` e `<script|img>.src` para *ad networks* conhecidas e TLDs-lixo. É esta camada que faz o script se sustentar **em Chrome puro, sem adblock nenhum**.
-- **12 · Resquícios cosméticos** — remove os falsos diálogos de permissão ("Permitir / Cancelar") e qualquer card cuja imagem venha de domínio de anúncio. Esses elementos chegam prontos no HTML parseado, então escapam dos hooks de rede — aqui eles são detectados pelo template do *ad network* (`data-onopen` / `data-onclose` / `data-area`) e arrancados inteiros do DOM.
-- **13 · Anti anti-devtools** — sites rodam `new Function('debugger')()` em loop pra travar o F12 no breakpoint. Todo código criado dinamicamente (`Function`, `eval` indireto, `setTimeout`/`setInterval` com string) passa por um filtro que arranca o `debugger`, e o site também não consegue mais limpar o console pra esconder rastro.
+- **10 · Overlays invisíveis** — o "vidro" transparente por cima do player perde o clique, que atravessa e chega no vídeo. Nada é removido da página, e a heurística **preserva o player e o fullscreen**.
+- **11 · Bloqueio de rede** — corta `fetch`, `XHR`, `sendBeacon`, imagem, script e iframe de *ad networks* conhecidas, e o que vem de TLD-lixo (dentro do player só script, porque o vídeo pode morar num desses). É esta camada que faz o script se sustentar **em Chrome puro, sem adblock nenhum**.
+- **12 · Resquícios cosméticos** — remove os falsos diálogos de permissão ("Permitir / Cancelar") banner cuja imagem venha de domínio de anúncio e caixa flutuante de anúncio em iframe. Esses elementos chegam prontos no HTML parseado, então escapam dos hooks de rede — aqui eles são detectados pelo template do *ad network* (`data-onopen` / `data-onclose` / `data-area`) e arrancados do DOM.
+- **13 · Anti anti-devtools** — sites rodam `new Function('debugger')()` em loop pra travar o F12 no breakpoint. Todo código criado dinamicamente (`Function`, `setTimeout`/`setInterval` com string) passa por um filtro que arranca o `debugger`, e o site também não consegue mais limpar o console pra esconder rastro.
 - **14 · Botão direito livre** — o script registra o listener de `contextmenu` antes de qualquer script do site e impede os bloqueadores de botão direito de rodarem. O menu nativo do navegador (Inspecionar etc.) volta a abrir.
 - **15 · Filtro de qualidade** — título com tarja **CAM / TS / TC** (aquela gravação tremida feita dentro do cinema) simplesmente não aparece na listagem. O card inteiro some — capa, nome, o link todo — tanto na grade quanto no carrossel, inclusive no que carrega depois por scroll. Configurável em `HIDE_QUALITY_TAGS`.
+- **16 · Redirecionamento da aba** — o site mandar a aba atual pro anúncio (`location = ...`, `<meta refresh>`, sequestro do botão voltar) é cancelado, com um aviso e um botão **Abrir** caso fosse legítimo. Depende da Navigation API (Chrome 102+, Firefox 147+, Safari 26.2+); em navegador mais antigo essa camada não atua.
 
 ---
 
@@ -98,8 +99,8 @@ Byse/Filemoon, DoodStream, MixDrop e Streamtape — com seus dezenas de domínio
 
 ```js
 const PLAYER_HOSTS = [
-  /byse[a-z]*\./i,      // pool rotativo bysebuho, bysefujedu, bysezoxexe...
-  /doods?\./i,          // dood.to .li .watch, doods.pro...
+  /\bbyse[a-z]*\./i,    // pool rotativo bysebuho, bysefujedu, bysezoxexe...
+  /\bdoods?\./i,        // dood.to .li .watch, doods.pro...
   /mixdrop/i,           // + mixdrp, mixdroop, m1xdrop, CDNs md*...
   /streamtape/i,        // + strtape, strcloud, tapecontent...
   /meu-player\.xyz/i,   // <- adicione o seu aqui
@@ -137,11 +138,11 @@ const HIDE_QUALITY_TAGS = /(^|\W)(CAM|CAMRIP|HDCAM|TS|HDTS|TELESYNC|TC|TELECINE|
 //                                 ^ tire ou acrescente aqui (ex.: |LEG pra esconder legendado)
 ```
 
-Funciona em qualquer site da lista, não só no pobreflix — a busca é pelo **texto** da tarja, não pela classe CSS. Três travas evitam esconder o que não é card:
+Funciona em qualquer site da lista, não só no pobreflix — a busca é pelo **texto** da tarja (ou `alt` da imagem, `data-quality`, `Título (CAM)`), não pela classe CSS. Três travas evitam esconder o que não é card:
 
-- a tarja precisa estar **dentro de um `<a href>`** — ou seja, só listagem e carrossel. A página do próprio filme nunca some, mesmo mostrando "CAM";
-- `<h1>`…`<h6>` nunca contam como tarja (existe filme chamado *Cam*, de 2018 — ele continua aparecendo);
-- a subida do card para assim que o elemento acima já agrupa outros links, então some **um card**, nunca a fileira inteira.
+- o card precisa ter **pôster e link pra outra página**, e se repetir na grade ou carrossel. A página do próprio filme nunca some, mesmo mostrando "CAM";
+- o título sozinho nunca conta como tarja (existe filme chamado *Cam*, de 2018 — ele continua aparecendo);
+- a subida para no item que tem um irmão parecido do lado, então some **um card**, nunca a fileira inteira.
 
 O card é escondido com `display:none`, não removido do DOM: o Swiper ignora slide escondido quando calcula o carrossel, enquanto remover o nó no meio da vida dele deixaria buraco na rolagem. Cada card escondido vira uma linha no console e fica marcado com `data-ahj-quality="CAM"`, então dá pra conferir no `F12 › Elements` o que sumiu.
 
@@ -160,10 +161,10 @@ O card é escondido com `display:none`, não removido do DOM: o Swiper ignora sl
 Abra o **Console** (`F12 › Console`) num site da lista. Você vai ver logs em laranja:
 
 ```
-[AntiHijack v4] MODO FULL ativo em TOP -> https://...
-[AntiHijack v4] window.open BLOQUEADO em [full:...] -> https://ad...
-[AntiHijack v4] overlay removido: <div ...>
-[AntiHijack v4] qualidade [CAM] escondida -> Moana
+[AntiHijack v5] MODO FULL ativo em TOP -> https://...
+[AntiHijack v5] window.open BLOQUEADO em [full:...] -> https://ad...
+[AntiHijack v5] armadilha invisível neutralizada: <div ...>
+[AntiHijack v5] qualidade [CAM] escondida -> Moana
 ```
 
 Cada linha é uma tentativa de sequestro que foi barrada.
